@@ -1,3 +1,4 @@
+import { resolveProductImageUrl } from '../../catalog/helpers/productImageUrl.js';
 import {
   resolveCommerceScope
 } from '../../storefront/services/commerceScope.service.js';
@@ -349,8 +350,8 @@ function formatPublicTrackingFiles(files) {
     ))
     .map(file => ({
       type: file.type || null,
-      preview_url: file.preview_url || null,
-      thumbnail_url: file.thumbnail_url || null
+      preview_url: resolveProductImageUrl(file.preview_url),
+      thumbnail_url: resolveProductImageUrl(file.thumbnail_url)
     }));
 }
 
@@ -369,9 +370,9 @@ function formatPublicTrackingItem(item) {
     files: formatPublicTrackingFiles(item.files),
     product: product ? {
       name: product.name || item.name,
-      image: product.image || null,
-      portada: product.portada || product.image || null,
-      imagen: product.imagen || product.image || null
+      image: resolveProductImageUrl(product.image),
+      portada: resolveProductImageUrl(product.portada) || resolveProductImageUrl(product.image),
+      imagen: resolveProductImageUrl(product.imagen) || resolveProductImageUrl(product.image)
     } : null,
     variedade: item.variedade ? {
       files: formatPublicTrackingFiles(item.variedade.files)
