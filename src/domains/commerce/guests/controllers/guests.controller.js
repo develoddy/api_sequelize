@@ -104,58 +104,28 @@ export const list = async( req, res ) => {
 }
 
 
-export const remove = async( req, res ) => {
-    try {
+// Guest records may be associated with commercial orders.
+// Destructive operations remain disabled until an authorized
+// lifecycle and retention policy is implemented.
 
-        const deletedUser = await Guest.destroy({
-            where: {
-                id: req.query._id
-            }
-         });
-
-        if ( deletedUser == 1 ) {
-            res.status( 200 ).json({
-                message: "¡Success! El usuario se borro correctamente"
-            });
-        } else {
-            res.status( 404 ).json({
-                message: "¡Ups! El usuario que intenta borrar, no existe"
-            });
-        }
-
-    } catch ( error ) {
-        res.status(500).send({
-            message: "debbug: UserController remove - OCURRIÓ UN PROBLEMA"
-        });
-        console.log(error);
-    }
-}
-
+export const remove = async (req, res) => {
+    return res.status(403).json({
+        success: false,
+        code: 'GUEST_DELETION_DISABLED',
+        message: 'Guest deletion is disabled'
+    });
+};
 
 export const removeAll = async (req, res) => {
-
-    try {
-        // Paso 1: Eliminar todas las direcciones de la tabla AddressGuest
-        const deletedAddresses = await AddressGuest.destroy({
-            where: {} // Borra todos los registros sin filtrar por guest_id
-        });
-
-        // Paso 2: Eliminar todos los registros de la tabla Guest
-        const deletedGuests = await Guest.destroy({
-            where: {} // Borra todos los registros de la tabla Guest
-        });
-
-        res.status(200).json({
-            message: "¡Éxito! Todos los datos de los invitados y direcciones han sido eliminados correctamente."
-        });
-
-    } catch (error) {
-        console.error("Error al eliminar los datos de invitado:", error);
-        res.status(500).send({
-            message: "Ocurrió un problema al eliminar los datos del invitado."
-        });
-    }
-}
+    // Legacy compatibility: acknowledge without deleting data.
+    return res.status(200).json({
+        success: true,
+        code: 'GUEST_CLEANUP_DISABLED',
+        deletedGuests: 0,
+        deletedAddresses: 0,
+        message: 'Guest records preserved'
+    });
+};
 
 export const detail_guest = async( req, res ) => {
   try {
