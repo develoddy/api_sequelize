@@ -1,6 +1,7 @@
 import { Sale } from '../../../../models/Sale.js';
 import { SaleAddress } from '../../../../models/SaleAddress.js';
 import { Guest } from '../../../../models/Guest.js';
+import { User } from '../../../../models/User.js';
 import { hasVerifiedPayment } from './paymentEvidence.service.js';
 import {
   resolvePrintfulV2Scope
@@ -56,11 +57,11 @@ export async function resolveGuestOrderRecovery({
   const sale = await Sale.findOne({
     where: {
       id,
-      ...scope,
-      userId: null
+      ...scope
     },
     attributes: [
       'id',
+      'userId',
       'guestId',
       'tenant_id',
       'module_id',
@@ -77,7 +78,8 @@ export async function resolveGuestOrderRecovery({
 
   if (
     !sale ||
-    !sale.guestId ||
+    (sale.userId == null && sale.guestId == null) ||
+    (sale.userId != null && sale.guestId != null) ||
     !/^[a-f0-9]{32}$/i.test(sale.trackingToken || '')
   ) {
     return null;
@@ -100,18 +102,30 @@ export async function resolveGuestOrderRecovery({
     return null;
   }
 
-  const guest = await Guest.findByPk(sale.guestId, {
+  const buyerModel = sale.userId != null ? User : Guest;
+  const buyerId = sale.userId != null
+    ? sale.userId
+    : sale.guestId;
+
+  if (
+    !Number.isSafeInteger(Number(buyerId)) ||
+    Number(buyerId) <= 0
+  ) {
+    return null;
+  }
+
+  const buyer = await buyerModel.findByPk(buyerId, {
     attributes: ['email'],
     raw: true
   });
 
-  const buyerEmail = normalizeEmail(guest?.email);
+  const buyerEmail = normalizeEmail(buyer?.email);
 
   if (!buyerEmail || buyerEmail !== storedEmail) {
     return null;
   }
 
-  if (!(await hasVerifiedPayment(sale))) {
+  if (!(await hasVerifiedPayment(sale, storedEmail))) {
     return null;
   }
 
