@@ -34,7 +34,7 @@ const corsOptions = {
       ], // Orígenes específicos en desarrollo
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'token', 'x-guest-data', 'X-Tenant-Id', 'x-tenant-id']
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'token', 'x-guest-data', 'X-Guest-Session', 'X-Tenant-Id', 'x-tenant-id']
 };
 
 app.use(cors(corsOptions));

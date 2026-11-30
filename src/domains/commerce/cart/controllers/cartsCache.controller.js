@@ -18,7 +18,7 @@ export const register = async (req, res) => {
         let data = req.body;
 
         // VALIDAR QUE EL GUEST EXISTA
-        const guestId = data.user;
+        const guestId = req.guestId;
         
         let guestExists = await Guest.findOne({
             where: {
@@ -40,7 +40,7 @@ export const register = async (req, res) => {
         if (data.variedad) {
             let valid_cart = await CartCache.findOne({
                 where: {
-                    guest_id: data.user,
+                    guest_id: req.guestId,
                     variedadId: data.variedad,
                     productId: data.product,
                 }
@@ -56,7 +56,7 @@ export const register = async (req, res) => {
             // AQUÍ SERÍA PRODUCTO DE INVENTARIO UNITARIO
             let valid_cart = await CartCache.findOne({
                 where: {
-                    guest_id: data.user,
+                    guest_id: req.guestId,
                     productId: data.product,
                 }
             });
@@ -118,8 +118,8 @@ export const register = async (req, res) => {
 
         // Insertar en la tabla Cart
         let newCart = await CartCache.create({
-            guest_id: data.user,
-            user_status: data.user_status,
+            guest_id: req.guestId,
+            user_status: "Guest",
             productId: data.product,
             variedadId: data.variedad,
             type_discount: data.type_discount,
@@ -166,14 +166,14 @@ export const register = async (req, res) => {
 export const list = async (req, res) => {
     try {
 
-        let isGuest = req.query.isGuest;
+        const isGuest = req.guestId;
 
         if ( isGuest) {
             
             // Buscar productos en  carrito de compras del usuario
             let carts = await CartCache.findAll({
                 where: {
-                    user_status: isGuest
+                    guest_id: req.guestId
                 },
                 include: [
                     { model: Variedad, include: { model: File } },
@@ -218,13 +218,13 @@ export const list = async (req, res) => {
 export const removeAll = async (req, res) => {
     try {
         // Obtenemos el user_id desde los parámetros de la solicitud
-        let isGuest = req.params.isGuest;
+        const isGuest = req.guestId;
 
 
         // Buscamos todos los productos del carrito del usuario
         let carts = await CartCache.findAll({
             where: {
-                user_status: isGuest
+                guest_id: req.guestId
             }
         });
 
@@ -238,7 +238,7 @@ export const removeAll = async (req, res) => {
         // Eliminamos todos los productos del carrito del usuario
         await CartCache.destroy({
             where: {
-                user_status: isGuest
+                guest_id: req.guestId
             }
         });
 
@@ -259,11 +259,11 @@ export const remove = async (req, res) => {
 
         let _id = req.params.id;
         //let isGuest = req.params.isGuest;
-        let cart = await CartCache.findOne({ where: { id: _id } });
+        let cart = await CartCache.findOne({ where: { id: _id, guest_id: req.guestId } });
         if (cart) {
             //await CartCache.destroy();
             // Eliminar el carrito específico pasando la condición `where` en el método destroy
-            await CartCache.destroy({ where: { id: _id  } });
+            await CartCache.destroy({ where: { id: _id, guest_id: req.guestId } });
             res.status(200).json({
                 message_text: "El carrito de cache ha sido eliminado correctamente",
             });
@@ -282,43 +282,88 @@ export const remove = async (req, res) => {
 
 export const update = async (req, res) => {
     try {
-        let data = req.body;
+        const data = req.body || {};
+        const cartId = Number(data._id);
 
-        // Validar si el stock está disponible
-        if ( data.variedad ) {
-            let validVariedad = await Variedad.findOne({
-                where: { id: data.variedad }
+        if (!Number.isSafeInteger(cartId) || cartId <= 0) {
+            return res.status(400).json({
+                message: "Invalid cart identifier"
             });
-
-            if ( validVariedad.stock < data.cantidad ) {
-                res.status(200).json({
-                    message: 403,
-                    message_text: "Lo sentimos, ha excedido la cantidad máxima disponible en el stock.",
-                });
-                return;
-            }
-        } else {
-            // Aquí sería producto de inventario unitario
-            let validProduct = await Product.findOne({
-                where: { id: data.product }
-            });
-
-            if (validProduct.stock < data.cantidad) {
-                res.status(200).json({
-                    message: 403,
-                    message_text: "Lo sentimos, ha excedido la cantidad máxima disponible en el stock.",
-                });
-                return;
-            }
         }
 
-        let cart = await CartCache.update(data, {
-            where: { id: data._id }
+        // Verify ownership before accessing inventory.
+        const ownedCart = await CartCache.findOne({
+            where: {
+                id: cartId,
+                guest_id: req.guestId
+            }
         });
+
+        if (!ownedCart) {
+            return res.status(404).json({
+                message: "Cesta no encontrada."
+            });
+        }
+
+        const quantity = Number(
+            data.cantidad ?? ownedCart.cantidad
+        );
+
+        if (!Number.isSafeInteger(quantity) || quantity <= 0) {
+            return res.status(400).json({
+                message: "Invalid quantity"
+            });
+        }
+
+        // Use persisted product identity, not client input.
+        const inventory = ownedCart.variedadId
+            ? await Variedad.findByPk(ownedCart.variedadId)
+            : await Product.findByPk(ownedCart.productId);
+
+        if (!inventory) {
+            return res.status(404).json({
+                message: "Producto no encontrado."
+            });
+        }
+
+        if (inventory.stock < quantity) {
+            return res.status(200).json({
+                message: 403,
+                message_text: "Lo sentimos, ha excedido la cantidad máxima disponible en el stock."
+            });
+        }
+
+        const allowedFields = [
+            'cantidad',
+            'type_discount',
+            'discount',
+            'code_cupon',
+            'code_discount',
+            'type_campaign',
+            'price_unitario',
+            'subtotal',
+            'total'
+        ];
+
+        const updates = Object.fromEntries(
+            allowedFields
+                .filter(field => Object.hasOwn(data, field))
+                .map(field => [field, data[field]])
+        );
+
+        const [affectedRows] = await CartCache.update(updates, {
+            where: { id: data._id, guest_id: req.guestId }
+        });
+
+        if (affectedRows === 0) {
+            return res.status(404).json({
+                message: "Cesta no encontrada."
+            });
+        }
 
         // Volver a buscar el carrito actualizado con las asociaciones necesarias
         let newCart = await CartCache.findOne({
-            where: { id: data._id },
+            where: { id: data._id, guest_id: req.guestId },
             include: [
                 { model: Variedad },
                 {
