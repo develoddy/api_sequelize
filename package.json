@@ -44,7 +44,7 @@
     "mysql2": "^3.9.7",
     "node-cron": "^4.2.1",
     "node-fetch": "^3.3.2",
-    "nodemailer": "^6.9.13",
+    "nodemailer": "^10.6.2",
     "puppeteer": "^24.29.1",
     "sequelize": "^6.37.3",
     "sharp": "^0.33.4",
