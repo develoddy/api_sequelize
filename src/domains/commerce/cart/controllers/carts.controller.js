@@ -623,86 +623,128 @@ export const removeCupon = async (req, res) => {
 
 export const mergeCart = async (req, res) => {
     try {
+        const userId = Number(req.user?.id);
+        const guestId = Number(req.guestId);
 
-        // Obtener el ID del usuario autenticado desde el token de autenticación
-        const user_id = req.query.user_id;
-        const localCartItems = req.body.data;  // Carrito local enviado desde el frontend
-
-        if (!user_id) {
-            return res.status(400).json({ message: "El ID de usuario es necesario." });
+        if (!Number.isSafeInteger(userId) || userId <= 0 ||
+            !Number.isSafeInteger(guestId) || guestId <= 0) {
+            return res.status(401).json({
+                message: "Invalid cart identity"
+            });
         }
 
-        if (!localCartItems || !Array.isArray(localCartItems) || localCartItems.length === 0) {
-            return res.status(400).json({ message: "No se proporcionaron artículos en el carrito." });
-        }
-        
-        // Obtener el carrito del usuario autenticado desde la base de datos
-        const backendCartItems = await Cart.findAll({
-            where: { userId: user_id },
-            include: [
-                { model: Variedad, include: { model: File } },
-                { model: Product, include: { model: Categorie } }
-            ]
-        });
+        const carts = await sequelize.transaction(async transaction => {
 
-        // Crear un conjunto de claves para los artículos existentes en el carrito del backend
-        const existingKeys = new Set(backendCartItems.map(item => `${item.productId}-${item.variedadId}`));
-       
-        // Fusionar los carritos
-        const newCartItems = [];
+            // Serialize concurrent migrations for this account.
+            const user = await User.findByPk(userId, {
+                transaction,
+                lock: transaction.LOCK.UPDATE
+            });
 
-        for (const localItem of localCartItems) {
-            const key = `${localItem.product._id}-${localItem.variedad.id}`; // Crear la misma clave
+            if (!user) {
+                throw new Error("Authenticated user not found");
+            }
 
-            // Verificar si el producto local ya existe en el carrito del backend
-            if (!existingKeys.has(key)) {
-                newCartItems.push({
-                    userId: user_id,
-                    productId: localItem.product._id,
-                    variedadId: localItem.variedad.id,
-                    type_discount: localItem.type_discount,
-                    discount: localItem.discount,
-                    cantidad: Number(localItem.cantidad),
-                    code_cupon: localItem.code_cupon,
-                    code_discount: localItem.code_discount,
-                    price_unitario: localItem.price_unitario,
-                    subtotal: localItem.subtotal,
-                    total: localItem.total
+            const guestItems = await CartCache.findAll({
+                where: { guest_id: guestId },
+                order: [['id', 'ASC']],
+                transaction,
+                lock: transaction.LOCK.UPDATE
+            });
+
+            const userItems = await Cart.findAll({
+                where: { userId },
+                transaction,
+                lock: transaction.LOCK.UPDATE
+            });
+
+            const keyOf = item =>
+                `${item.productId}-${item.variedadId ?? 'null'}`;
+
+            const existingKeys = new Set(
+                userItems.map(keyOf)
+            );
+
+            const newItems = [];
+
+            for (const item of guestItems) {
+                const key = keyOf(item);
+
+                if (existingKeys.has(key)) {
+                    continue;
+                }
+
+                newItems.push({
+                    userId,
+                    productId: item.productId,
+                    variedadId: item.variedadId,
+                    type_discount: item.type_discount,
+                    discount: item.discount,
+                    cantidad: item.cantidad,
+                    code_cupon: item.code_cupon,
+                    code_discount: item.code_discount,
+                    type_campaign: item.type_campaign,
+                    price_unitario: item.price_unitario,
+                    subtotal: item.subtotal,
+                    total: item.total
+                });
+
+                existingKeys.add(key);
+            }
+
+            if (newItems.length > 0) {
+                await Cart.bulkCreate(newItems, {
+                    transaction,
+                    validate: true
                 });
             }
-        }
 
-        // Crear los nuevos artículos en el carrito si hay alguno nuevo
-        if (newCartItems.length > 0) {
-            await Cart.bulkCreate(newCartItems);
-        }
+            if (guestItems.length > 0) {
+                const deleted = await CartCache.destroy({
+                    where: {
+                        guest_id: guestId,
+                        id: {
+                            [Op.in]: guestItems.map(item => item.id)
+                        }
+                    },
+                    transaction
+                });
 
-        // Volver a cargar el carrito actualizado desde la base de datos
-        const updatedCartItems = await Cart.findAll({
-            where: { userId: user_id },
-            include: [
-                { model: Variedad, include: { model: File } },
-                { model: Product, include: { model: Categorie } }
-            ]
+                if (deleted !== guestItems.length) {
+                    throw new Error("Incomplete guest cart migration");
+                }
+            }
+
+            const updatedItems = await Cart.findAll({
+                where: { userId },
+                include: [
+                    {
+                        model: Variedad,
+                        include: { model: File }
+                    },
+                    {
+                        model: Product,
+                        include: { model: Categorie }
+                    }
+                ],
+                transaction
+            });
+
+            return updatedItems.map(
+                cart => CartResource.cart_list(cart)
+            );
         });
 
-        // Transformar los resultados para enviarlos al frontend
-        const CARTS = updatedCartItems.map(cart => CartResource.cart_list(cart));
-
-        res.status(200).json({
-            carts: CARTS,
+        return res.status(200).json({
+            carts,
             message: 'Carrito fusionado exitosamente'
         });
 
-        // Borrar todos los artículos en cartsCache para el usuario autenticado
-        await CartCache.destroy({
-            where: { user_status: "Guest" }  // Asegúrate de que se borren solo los del usuario autenticado
-        });
-
     } catch (error) {
-        console.error(error);
-        res.status(500).send({
-            message: "debug: CartController merge: OCURRIÓ UN PROBLEMA"
+        console.error('[mergeCart]', error.message);
+
+        return res.status(500).json({
+            message: "Cart migration failed"
         });
     }
 };

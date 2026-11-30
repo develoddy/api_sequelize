@@ -1,3 +1,4 @@
+import { requireGuestSession } from "../../../../middlewares/guestSession.js";
 import { Router } from "express";
 import fs from 'fs';
 import auth from '../../../../middlewares/auth.js';
@@ -24,6 +25,6 @@ router.delete('/delete-all/:user_id', auth.verifyEcommerce, removeAll);
 router.post("/aplly_cupon", auth.verifyEcommerce, apllyCupon);
 router.post("/remove_cupon", auth.verifyEcommerce, removeCupon);
 
-router.post("/merge", auth.verifyEcommerce, mergeCart);
+router.post("/merge", auth.verifyEcommerce, requireGuestSession, mergeCart);
 
 export default router;

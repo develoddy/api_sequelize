@@ -1,3 +1,4 @@
+import { requireGuestSession } from "../../../../middlewares/guestSession.js";
 import { Router } from "express";
 import fs from 'fs';
 import auth from '../../../../middlewares/auth.js';
@@ -12,6 +13,8 @@ import {
 } from "../controllers/cartsCache.controller.js";
 
 const router = Router();
+
+router.use(requireGuestSession);
 
 router.get("/list", list);
 router.post("/register", register);
