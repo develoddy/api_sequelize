@@ -1,3 +1,4 @@
+import { isPrintfulOrderMutationEnabled } from '../domains/commerce/integrations/printful/services/printfulOrderPolicy.service.js';
 import {
     startOrderNotificationReconciliationCron
 } from '../domains/commerce/notifications/cron/orderNotificationReconciliation.cron.js';
@@ -48,6 +49,10 @@ export function initCronJobs() {
 
     // 🔄 Retry Queue Processor - Cada 5 minutos
     cron.schedule('*/5 * * * *', async () => {
+        if (!isPrintfulOrderMutationEnabled()) {
+            return;
+        }
+
         console.log('\n⏰ [CRON] Procesando retry queue...');
         try {
             // Función de procesamiento: intenta sync de cada job
@@ -186,6 +191,10 @@ export async function runDailyReportNow() {
  * Ejecutar retry queue processor inmediatamente (para testing)
  */
 export async function runRetryQueueNow() {
+    if (!isPrintfulOrderMutationEnabled()) {
+        throw new Error('Printful retry processing disabled');
+    }
+
     console.log('🚀 [CRON] Ejecutando retry queue processor manualmente...');
     try {
         const processFn = async (job) => {

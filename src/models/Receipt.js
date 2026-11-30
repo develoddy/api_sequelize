@@ -1,3 +1,4 @@
+import { isPrintfulOrderMutationEnabled } from '../domains/commerce/integrations/printful/services/printfulOrderPolicy.service.js';
 import { DataTypes } from 'sequelize';
 import { sequelize } from '../database/database.js';
 import { User } from './User.js';
@@ -67,6 +68,10 @@ Receipt.belongsTo(Sale, { foreignKey: 'saleId' });
 
 // ========== HOOK: Auto-Sync cuando status = 'paid' o 'pagado' ========== //
 Receipt.afterUpdate(async (receipt, options) => {
+  if (!isPrintfulOrderMutationEnabled()) {
+    return;
+  }
+
   try {
     // Solo ejecutar si el status cambió a 'paid' (Stripe) o 'pagado' (español)
     const statusChanged = receipt.changed('status');
