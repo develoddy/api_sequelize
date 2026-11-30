@@ -1,5 +1,6 @@
 import { Router } from "express";
 import auth from '../../../../../middlewares/auth.js';
+import { requirePrintfulAdmin } from '../../../../../middlewares/requirePrintfulAdmin.js';
 
 import { 
     list,
@@ -86,6 +87,26 @@ import {
 
 const router = Router();
 
+// Test operations are available only in development.
+router.use("/test", (req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+
+    if (req.method === 'GET' && req.path === '/') {
+        return next();
+    }
+
+    if (process.env.NODE_ENV !== 'development') {
+        return res.status(404).json({
+            success: false,
+            message: 'Not found'
+        });
+    }
+
+    return auth.verifyEcommerce(req, res, () =>
+        requirePrintfulAdmin(req, res, next)
+    );
+});
+
 // Test endpoint para el frontend
 router.get("/test", (req, res) => {
     res.json({ 
@@ -99,24 +120,24 @@ router.get("/test", (req, res) => {
 // Product routes
 router.get("/list", auth.verifyEcommerce, list);
 router.get("/show/:id", auth.verifyEcommerce, show);
-router.get("/dashboard-stats", auth.verifyEcommerce, getDashboardStats);
+router.get("/dashboard-stats", auth.verifyEcommerce, requirePrintfulAdmin, getDashboardStats);
 
 // Order routes
-router.get("/orders", auth.verifyEcommerce, getOrders);
-router.get("/orders/:id", auth.verifyEcommerce, getOrderById);
-router.get("/orders/:id/sync", auth.verifyEcommerce, syncOrderStatus);
-router.delete("/orders/:id", auth.verifyEcommerce, cancelOrder);
-router.post("/orders/:id/retry", auth.verifyEcommerce, retryOrder);
-router.get("/orders/:id/shipments", auth.verifyEcommerce, getOrderShipments);
-router.post("/orders/estimate-costs", auth.verifyEcommerce, estimateOrderCosts);
+router.get("/orders", auth.verifyEcommerce, requirePrintfulAdmin, getOrders);
+router.get("/orders/:id", auth.verifyEcommerce, requirePrintfulAdmin, getOrderById);
+router.get("/orders/:id/sync", auth.verifyEcommerce, requirePrintfulAdmin, syncOrderStatus);
+router.delete("/orders/:id", auth.verifyEcommerce, requirePrintfulAdmin, cancelOrder);
+router.post("/orders/:id/retry", auth.verifyEcommerce, requirePrintfulAdmin, retryOrder);
+router.get("/orders/:id/shipments", auth.verifyEcommerce, requirePrintfulAdmin, getOrderShipments);
+router.post("/orders/estimate-costs", auth.verifyEcommerce, requirePrintfulAdmin, estimateOrderCosts);
 
-// 🆕 AUTO-SYNC: Receipt → Sale → Printful (temporalmente sin auth para testing)
-router.post("/sync-order", syncOrderToPrintful);
+// AUTO-SYNC: Receipt → Sale → Printful (admin only)
+router.post("/sync-order", auth.verifyEcommerce, requirePrintfulAdmin, syncOrderToPrintful);
 
 // Analytics routes
-router.get("/analytics/financial", auth.verifyEcommerce, getFinancialStats);
-router.get("/analytics/products", auth.verifyEcommerce, getProductsRanking);
-router.get("/analytics/timeline", auth.verifyEcommerce, getTimeline);
+router.get("/analytics/financial", auth.verifyEcommerce, requirePrintfulAdmin, getFinancialStats);
+router.get("/analytics/products", auth.verifyEcommerce, requirePrintfulAdmin, getProductsRanking);
+router.get("/analytics/timeline", auth.verifyEcommerce, requirePrintfulAdmin, getTimeline);
 
 // Shipping routes
 router.post("/shipping/rates", auth.verifyEcommerce, calculateShippingRates);
@@ -124,11 +145,11 @@ router.get("/shipping/countries", auth.verifyEcommerce, getShippingCountries);
 router.get("/shipping/countries/:code/states", auth.verifyEcommerce, getCountryStates);
 
 // Stock Sync routes
-router.get("/stock/sync", auth.verifyEcommerce, syncStock);
-router.get("/stock/discontinued", auth.verifyEcommerce, getDiscontinuedProducts);
-router.get("/stock/price-changes", auth.verifyEcommerce, getPriceChanges);
-router.post("/stock/update/:id", auth.verifyEcommerce, updateProduct);
-router.get("/stock/stats", auth.verifyEcommerce, getStockStats);
+router.get("/stock/sync", auth.verifyEcommerce, requirePrintfulAdmin, syncStock);
+router.get("/stock/discontinued", auth.verifyEcommerce, requirePrintfulAdmin, getDiscontinuedProducts);
+router.get("/stock/price-changes", auth.verifyEcommerce, requirePrintfulAdmin, getPriceChanges);
+router.post("/stock/update/:id", auth.verifyEcommerce, requirePrintfulAdmin, updateProduct);
+router.get("/stock/stats", auth.verifyEcommerce, requirePrintfulAdmin, getStockStats);
 
 // 🧪 TEST ENDPOINTS (temporales - eliminar en producción)
 router.post("/test/create-sale", createTestSale);
@@ -192,15 +213,15 @@ router.get("/test/failed-orders", async (req, res) => {
 
 // Webhook routes (⚠️ Sin autenticación - Printful necesita acceso público)
 router.post("/webhook", handleWebhook);
-router.get("/webhook/logs", auth.verifyEcommerce, getWebhookLogs);
-router.get("/webhook/stats", auth.verifyEcommerce, getWebhookStats);
+router.get("/webhook/logs", auth.verifyEcommerce, requirePrintfulAdmin, getWebhookLogs);
+router.get("/webhook/stats", auth.verifyEcommerce, requirePrintfulAdmin, getWebhookStats);
 
 // 🆕 ADMIN RETRY MANAGEMENT (Sprint 6D)
-router.get("/admin/failed-orders", auth.verifyEcommerce, getFailedOrders);
-router.get("/admin/retry-logs/:jobId", auth.verifyEcommerce, getRetryLogs);
-router.post("/admin/retry/:saleId", auth.verifyEcommerce, retryFailedOrder);
-router.post("/admin/cancel-job/:jobId", auth.verifyEcommerce, cancelRetryJob);
-router.patch("/admin/edit-and-retry/:saleId", auth.verifyEcommerce, editAndRetry);
-router.get("/admin/retry-stats", auth.verifyEcommerce, getRetryStats);
+router.get("/admin/failed-orders", auth.verifyEcommerce, requirePrintfulAdmin, getFailedOrders);
+router.get("/admin/retry-logs/:jobId", auth.verifyEcommerce, requirePrintfulAdmin, getRetryLogs);
+router.post("/admin/retry/:saleId", auth.verifyEcommerce, requirePrintfulAdmin, retryFailedOrder);
+router.post("/admin/cancel-job/:jobId", auth.verifyEcommerce, requirePrintfulAdmin, cancelRetryJob);
+router.patch("/admin/edit-and-retry/:saleId", auth.verifyEcommerce, requirePrintfulAdmin, editAndRetry);
+router.get("/admin/retry-stats", auth.verifyEcommerce, requirePrintfulAdmin, getRetryStats);
 
 export default router;

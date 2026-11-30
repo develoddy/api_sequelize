@@ -1,3 +1,4 @@
+import { isPrintfulOrderMutationEnabled } from './printfulOrderPolicy.service.js';
 import axios from 'axios';
 
 const PRINTFUL_API_TOKEN = process.env.PRINTFUL_API_TOKEN; 
@@ -248,6 +249,16 @@ export const getPrintfulCatalogProductDetail = async ( productId ) => {
 };
 
 export const createPrintfulOrderService = async ( orderData ) => {
+
+    // Prevent external order creation during local QA.
+    if (!isPrintfulOrderMutationEnabled()) {
+        const error = new Error(
+            'Printful order creation disabled by environment policy'
+        );
+        error.code = 'PRINTFUL_ORDER_CREATION_DISABLED';
+        throw error;
+    }
+
     try {
 
         // 1. Obtener la estimación real de entrega desde Printful antes de crear la orden

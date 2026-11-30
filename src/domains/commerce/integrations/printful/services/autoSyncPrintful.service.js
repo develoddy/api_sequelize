@@ -1,3 +1,4 @@
+import { isPrintfulOrderMutationEnabled } from './printfulOrderPolicy.service.js';
 import { Sale } from '../../../../../models/Sale.js';
 import { Receipt } from '../../../../../models/Receipt.js';
 import { SaleDetail } from '../../../../../models/SaleDetail.js';
@@ -43,6 +44,15 @@ import { classifyError } from './errorClassification.service.js';
  */
 
 export const autoSyncOrderToPrintful = async (saleId) => {
+  if (!isPrintfulOrderMutationEnabled()) {
+    return {
+      success: false,
+      errorType: 'PRINTFUL_ORDER_CREATION_DISABLED',
+      message: 'Printful synchronization disabled',
+      saleId
+    };
+  }
+
   try {
     console.log(`\n🚀 [AUTO-SYNC] Iniciando sincronización para Sale ID: ${saleId}`);
 

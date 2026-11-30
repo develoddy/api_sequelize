@@ -1,3 +1,4 @@
+import { resolveProductImageUrl } from '../../catalog/helpers/productImageUrl.js';
 import { User } from "../../../../models/User.js";
 import { Guest } from "../../../../models/Guest.js";
 import { Sale } from "../../../../models/Sale.js";
@@ -159,7 +160,10 @@ export async function sendOrderConfirmationEmail(sale_id) {
             orderDetails.forEach(orderDetail => {
                 // 🆕 Proteger para módulos (product puede ser null)
                 if (orderDetail.product && orderDetail.product.portada) {
-                    orderDetail.product.portada = `${process.env.URL_BACKEND}/api/products/uploads/product/${orderDetail.product.portada}`;
+                    orderDetail.product.portada = resolveProductImageUrl(
+                        orderDetail.product.portada,
+                        process.env.EMAIL_ASSETS_BASE_URL || process.env.URL_BACKEND
+                    );
                 }
             });
         }

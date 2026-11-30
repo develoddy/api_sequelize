@@ -24,7 +24,6 @@ import https from 'https';
 import Handlebars from 'handlebars';
 import ejs from 'ejs';
 import nodemailer from 'nodemailer';
-import smtpTransport from 'nodemailer-smtp-transport';
 
 import { createPrintfulOrder } from '../../integrations/printful/controllers/productPrintful.controller.js';
 import { createSaleReceipt } from '../../receipts/helpers/receipt.helper.js';

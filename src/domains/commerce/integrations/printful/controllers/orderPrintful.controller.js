@@ -1,3 +1,4 @@
+import { isPrintfulOrderMutationEnabled } from '../services/printfulOrderPolicy.service.js';
 import axios from "axios";
 import { Sale } from "../../../../../models/Sale.js";
 import { SaleDetail } from "../../../../../models/SaleDetail.js";
@@ -183,6 +184,14 @@ export const syncOrderStatus = async (req, res) => {
  * ==================================================================================================
  */
 export const cancelOrder = async (req, res) => {
+  if (!isPrintfulOrderMutationEnabled()) {
+    return res.status(503).json({
+      success: false,
+      code: 'PRINTFUL_ORDER_MUTATION_DISABLED',
+      message: 'Printful order mutations disabled'
+    });
+  }
+
   try {
     const { id } = req.params;
 
@@ -235,6 +244,14 @@ export const cancelOrder = async (req, res) => {
  * ==================================================================================================
  */
 export const retryOrder = async (req, res) => {
+  if (!isPrintfulOrderMutationEnabled()) {
+    return res.status(503).json({
+      success: false,
+      code: 'PRINTFUL_ORDER_MUTATION_DISABLED',
+      message: 'Printful order mutations disabled'
+    });
+  }
+
   try {
     const { id } = req.params;
 

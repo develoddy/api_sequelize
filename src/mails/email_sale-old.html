@@ -6,17 +6,31 @@ const title = isModulePurchase
     ? t('Gracias por tu compra.', 'Thank you for your purchase.')
     : t('Tu pedido está confirmado.', 'Your order is confirmed.');
 
-const currency = order.currency_payment || '';
+const currency = String(order.currency_payment || '')
+    .trim().toUpperCase();
 
 const money = value => {
-    if (value == null || value === '') return '';
+    if (value == null || String(value).trim() === '') return '';
+
     const amount = Number(value);
-    return Number.isFinite(amount)
-        ? amount.toLocaleString(en ? 'en-GB' : 'es-ES', {
+
+    if (!Number.isFinite(amount)) return '';
+
+    const locale = en ? 'en-GB' : 'es-ES';
+
+    if (/^[A-Z]{3}$/.test(currency)) {
+        return new Intl.NumberFormat(locale, {
+            style: 'currency',
+            currency,
             minimumFractionDigits: 2,
             maximumFractionDigits: 2
-        }) + ' ' + currency
-        : '';
+        }).format(amount);
+    }
+
+    return new Intl.NumberFormat(locale, {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+    }).format(amount);
 };
 %>
 <!DOCTYPE html>

@@ -5,7 +5,24 @@ import {
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../../../database/database.js';
 
-export async function hasVerifiedPayment(sale) {
+export async function hasVerifiedPayment(sale, expectedEmail = undefined) {
+  const verifyEmail = expectedEmail !== undefined;
+
+  if (
+    verifyEmail &&
+    (
+      typeof expectedEmail !== 'string' ||
+      expectedEmail.length > 254 ||
+      !/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(expectedEmail)
+    )
+  ) {
+    return false;
+  }
+
+  const normalizedEmail = verifyEmail
+    ? expectedEmail.trim().toLowerCase()
+    : null;
+
   if (
     !isPrintfulV2ScopedSale(sale) ||
     sale.method_payment !== 'STRIPE' ||
@@ -27,6 +44,17 @@ export async function hasVerifiedPayment(sale) {
   }
 
   try {
+    const emailCondition = verifyEmail
+      ? `
+            AND JSON_TYPE(JSON_EXTRACT(
+              payload, '$.data.object.customer_details.email'
+            )) = 'STRING'
+            AND BINARY LOWER(TRIM(JSON_UNQUOTE(JSON_EXTRACT(
+              payload, '$.data.object.customer_details.email'
+            )))) = BINARY :expectedEmail
+        `
+      : '';
+
     const rows = await sequelize.query(`
       SELECT id
       FROM stripe_webhook_logs
@@ -50,6 +78,7 @@ export async function hasVerifiedPayment(sale) {
             AND JSON_UNQUOTE(JSON_EXTRACT(
               payload, '$.data.object.currency'
             )) = :currency
+            ${emailCondition}
           ELSE FALSE
         END
       LIMIT 1
@@ -58,7 +87,10 @@ export async function hasVerifiedPayment(sale) {
         tenantId: sale.tenant_id,
         sessionId: sale.stripeSessionId,
         amount: String(amount),
-        currency
+        currency,
+        ...(verifyEmail
+          ? { expectedEmail: normalizedEmail }
+          : {})
       },
       type: QueryTypes.SELECT
     });

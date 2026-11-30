@@ -12,7 +12,6 @@ import { logger, sanitize } from '../../../../utils/logger.js';
 import path from "path";
 import handlebars from 'handlebars';
 import ejs from 'ejs';
-import smtpTransport from 'nodemailer-smtp-transport';
 import { verifyRecaptcha } from '../../../../devtools/utils/verifyRecaptcha.js';
 
 // ------ Send Email -----
