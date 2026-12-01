@@ -3,6 +3,8 @@ import CategorieResource from "../resources/categorie.js";
 import { Categorie } from "../../../../models/Categorie.js";
 import fs from 'fs';
 import path from "path";
+import { unlink } from 'node:fs/promises';
+import { optimizeCategoryImage } from '../services/category-image.service.js';
 
 export const register = async( req, res ) => {
     try {
@@ -37,6 +39,10 @@ export const register = async( req, res ) => {
 }
 
 export const update = async(req, res) => {
+    const customFile = req.files?.custom_image?.[0];
+    let optimizedImage = null;
+    let persistenceAttempted = false;
+
     try {
         // if (req.files && req.files.length > 0) {
         //     const portadaFile = req.files.find(file => file.fieldname === 'portada');
@@ -57,13 +63,10 @@ export const update = async(req, res) => {
             req.body.imagen = portada_name;
         }
 
-        // --- Imagen personalizada ---
-        if (req.files?.custom_image?.length > 0) {
-            const customFile = req.files.custom_image[0];
-            const img_path = customFile.path;
-            const name = img_path.split('/');
-            const custom_name = name[name.length - 1];
-            req.body.custom_image = custom_name;
+        // --- Imagen personalizada optimizada ---
+        if (customFile) {
+            optimizedImage = await optimizeCategoryImage(customFile);
+            req.body.custom_image = optimizedImage.filename;
         }
 
         // const customFile = req.files.find(file => file.fieldname === 'custom_image');
@@ -73,6 +76,8 @@ export const update = async(req, res) => {
         //     const custom_name = name[name.length - 1];
         //     req.body.custom_image = custom_name;
         // }
+
+        persistenceAttempted = true;
 
         await Categorie.update(req.body, {
             where: {
@@ -95,6 +100,29 @@ export const update = async(req, res) => {
             message: "debbug: UserController update - OCURRIÓ UN PROBLEMA"
         });
         console.log(error);
+    } finally {
+        const cleanupPaths = [];
+
+        if (customFile?.path) {
+            cleanupPaths.push(customFile.path);
+        }
+
+        if (optimizedImage?.path && !persistenceAttempted) {
+            cleanupPaths.push(optimizedImage.path);
+        }
+
+        for (const filePath of cleanupPaths) {
+            try {
+                await unlink(filePath);
+            } catch (error) {
+                if (error.code !== 'ENOENT') {
+                    console.error(
+                        'Category image cleanup:',
+                        error.code
+                    );
+                }
+            }
+        }
     }
 }
 
