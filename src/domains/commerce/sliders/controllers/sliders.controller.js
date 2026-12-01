@@ -5,6 +5,51 @@ import { sequelize } from '../../../../database/database.js';
 import fs from 'fs';
 import path from "path";
 
+import { optimizeEditorialImage } from '../services/editorial-image.service.js';
+
+const prepareEditorialImages = async (files, generatedFiles) => {
+    const images = {};
+
+    for (const [field, variant] of [
+        ['imagen_mobile', 'mobile'],
+        ['imagen_desktop', 'desktop']
+    ]) {
+        const file = files?.[field]?.[0];
+
+        if (!file) {
+            continue;
+        }
+
+        const optimized = await optimizeEditorialImage(file, variant);
+
+        generatedFiles.push(optimized.path);
+        images[field] = optimized.filename;
+    }
+
+    return images;
+};
+
+const cleanupEditorialFiles = async (files) => {
+    for (const filePath of files) {
+        try {
+            await fs.promises.unlink(filePath);
+        } catch (error) {
+            if (error.code !== 'ENOENT') {
+                console.error(
+                    '[SliderController] File cleanup:',
+                    error.code
+                );
+            }
+        }
+    }
+};
+
+const getEditorialUploadPaths = (files) => {
+    return ['imagen_mobile', 'imagen_desktop']
+        .map(field => files?.[field]?.[0]?.path)
+        .filter(Boolean);
+};
+
 const VALID_PLACEMENTS = ['home', 'editorial'];
 
 const VALID_EDITORIAL_CATEGORIES = [
@@ -24,6 +69,10 @@ const resolveEditorialCategory = (placement, category) => {
 };
 
 export const register = async(req, res) => {
+    const generatedFiles = [];
+    let originalUploads = [];
+    let persistenceAttempted = false;
+
     try {
         const placement = req.body.placement === undefined
             ? 'home'
@@ -60,6 +109,19 @@ export const register = async(req, res) => {
             });
         }
 
+        if (placement === 'editorial') {
+            originalUploads = getEditorialUploadPaths(req.files);
+
+            const images = await prepareEditorialImages(
+                req.files,
+                generatedFiles
+            );
+
+            Object.assign(req.body, images);
+        }
+
+        persistenceAttempted = true;
+
         const slider = await Slider.create({
             placement,
             editorial_category: editorialCategory,
@@ -81,6 +143,12 @@ export const register = async(req, res) => {
             message: "debbug: SliderController register - OCURRIÓ UN PROBLEMA"
         });
         console.log(error);
+    } finally {
+        await cleanupEditorialFiles(originalUploads);
+
+        if (!persistenceAttempted) {
+            await cleanupEditorialFiles(generatedFiles);
+        }
     }
 }
 
@@ -123,6 +191,10 @@ export const list = async(req, res) => {
 }
 
 export const update = async(req, res) => {
+    const generatedFiles = [];
+    let originalUploads = [];
+    let persistenceAttempted = false;
+
     try {
         const placement = req.body.placement;
 
@@ -181,6 +253,19 @@ export const update = async(req, res) => {
             });
         }
 
+        if (effectivePlacement === 'editorial') {
+            originalUploads = getEditorialUploadPaths(req.files);
+
+            const images = await prepareEditorialImages(
+                req.files,
+                generatedFiles
+            );
+
+            Object.assign(req.body, images);
+        }
+
+        persistenceAttempted = true;
+
         await Slider.update({
             ...(placement !== undefined ? { placement } : {}),
             editorial_category: editorialCategory,
@@ -208,6 +293,12 @@ export const update = async(req, res) => {
             message: "debbug: UserController login - OCURRIÓ UN PROBLEMA"
         });
         console.log(error);
+    } finally {
+        await cleanupEditorialFiles(originalUploads);
+
+        if (!persistenceAttempted) {
+            await cleanupEditorialFiles(generatedFiles);
+        }
     }
 }
 
