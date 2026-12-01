@@ -109,7 +109,7 @@ export const register = async(req, res) => {
             });
         }
 
-        if (placement === 'editorial') {
+        if (VALID_PLACEMENTS.includes(placement)) {
             originalUploads = getEditorialUploadPaths(req.files);
 
             const images = await prepareEditorialImages(
@@ -253,7 +253,7 @@ export const update = async(req, res) => {
             });
         }
 
-        if (effectivePlacement === 'editorial') {
+        if (VALID_PLACEMENTS.includes(effectivePlacement)) {
             originalUploads = getEditorialUploadPaths(req.files);
 
             const images = await prepareEditorialImages(
