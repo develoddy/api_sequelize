@@ -1,3 +1,4 @@
+import { sequelize } from "../../../../database/database.js";
 import { Op } from 'sequelize';
 import { Product } from "../../../../models/Product.js";
 import { Categorie } from "../../../../models/Categorie.js";
@@ -78,42 +79,231 @@ export const register = async(req, res) => {
     }
 }
 
+const normalizeAssociationIds = (items) => {
+    if (!Array.isArray(items)) {
+        throw new Error("Invalid association collection");
+    }
+
+    const ids = items.map(item => Number(item?._id));
+
+    if (ids.some(id => !Number.isSafeInteger(id) || id <= 0)) {
+        throw new Error("Invalid association identifier");
+    }
+
+    return [...new Set(ids)];
+};
+
+const syncCouponAssociations = async (
+    Model,
+    foreignKey,
+    cuponeId,
+    selectedIds,
+    transaction
+) => {
+    const existing = await Model.findAll({
+        where: { cuponeId },
+        transaction
+    });
+
+    const selected = new Set(selectedIds);
+    const retained = new Set();
+    const removeIds = [];
+
+    for (const association of existing) {
+        const id = Number(association[foreignKey]);
+
+        if (!selected.has(id) || retained.has(id)) {
+            removeIds.push(association.id);
+        } else {
+            retained.add(id);
+        }
+    }
+
+    if (removeIds.length) {
+        await Model.destroy({
+            where: {
+                cuponeId,
+                id: { [Op.in]: removeIds }
+            },
+            transaction
+        });
+    }
+
+    const additions = selectedIds
+        .filter(id => !retained.has(id))
+        .map(id => ({
+            cuponeId,
+            [foreignKey]: id
+        }));
+
+    if (additions.length) {
+        await Model.bulkCreate(additions, {
+            transaction
+        });
+    }
+};
+
 export const update = async(req, res) => {
     try {
-        let data = req.body;
-        let exists_cupone = await Cupone.findOne({
-            where: {
-                code: data.code,
-                id: { [Op.ne]: data._id }
-            }
-        });
+        const data = req.body;
+        const cuponeId = Number(data._id);
 
-        if (exists_cupone) {
-            res.status(200).json({
+        if (!Number.isSafeInteger(cuponeId) || cuponeId <= 0) {
+            return res.status(200).json({
                 message: 403,
-                message_text: "Ups! El codigo de cupon ya existe"
+                message_text: "Identificador de cupon no valido"
             });
-            return;
         }
 
-        await Cupone.update(data, {
-            where: { id: data._id }
+        const result = await sequelize.transaction(async transaction => {
+            const cupone = await Cupone.findByPk(cuponeId, {
+                transaction,
+                lock: transaction.LOCK.UPDATE
+            });
+
+            if (!cupone) {
+                return {
+                    message: 403,
+                    message_text: "El cupon no existe"
+                };
+            }
+
+            const exists_cupone = await Cupone.findOne({
+                where: {
+                    code: data.code,
+                    id: { [Op.ne]: cuponeId }
+                },
+                transaction
+            });
+
+            if (exists_cupone) {
+                return {
+                    message: 403,
+                    message_text: "Ups! El codigo de cupon ya existe"
+                };
+            }
+
+            const fields = [
+                "code",
+                "type_discount",
+                "discount",
+                "type_count",
+                "num_use",
+                "type_segment",
+                "state"
+            ];
+
+            const values = {};
+
+            for (const field of fields) {
+                if (data[field] !== undefined) {
+                    values[field] = data[field];
+                }
+            }
+
+            const segment = Number(
+                values.type_segment ?? cupone.type_segment
+            );
+
+            if (![1, 2].includes(segment)) {
+                return {
+                    message: 403,
+                    message_text: "Segmentacion no valida"
+                };
+            }
+
+            let productIds;
+            let categoryIds;
+
+            try {
+                productIds = normalizeAssociationIds(data.products);
+                categoryIds = normalizeAssociationIds(data.categories);
+            } catch {
+                return {
+                    message: 403,
+                    message_text: "Asociaciones del cupon no validas"
+                };
+            }
+
+            if (segment === 1) categoryIds = [];
+            if (segment === 2) productIds = [];
+
+            if (
+                (segment === 1 && !productIds.length) ||
+                (segment === 2 && !categoryIds.length)
+            ) {
+                return {
+                    message: 403,
+                    message_text: "Selecciona al menos un elemento"
+                };
+            }
+
+            if (productIds.length) {
+                const count = await Product.count({
+                    where: { id: { [Op.in]: productIds } },
+                    transaction
+                });
+
+                if (count !== productIds.length) {
+                    return {
+                        message: 403,
+                        message_text: "Hay productos que no existen"
+                    };
+                }
+            }
+
+            if (categoryIds.length) {
+                const count = await Categorie.count({
+                    where: { id: { [Op.in]: categoryIds } },
+                    transaction
+                });
+
+                if (count !== categoryIds.length) {
+                    return {
+                        message: 403,
+                        message_text: "Hay categorias que no existen"
+                    };
+                }
+            }
+
+            await cupone.update(values, { transaction });
+
+            await syncCouponAssociations(
+                CuponeProduct,
+                "productId",
+                cuponeId,
+                productIds,
+                transaction
+            );
+
+            await syncCouponAssociations(
+                CuponeCategorie,
+                "categoryId",
+                cuponeId,
+                categoryIds,
+                transaction
+            );
+
+            const cupone_T = await Cupone.findByPk(cuponeId, {
+                include: [CuponeProduct, CuponeCategorie],
+                transaction
+            });
+
+            return {
+                message: 200,
+                message_text: "El cupon se actualizó correctamente",
+                cupone: cupone_T
+            };
         });
 
-        let cupone_T = await Cupone.findOne({
-            where: { id: data._id }
-        });
+        return res.status(200).json(result);
 
-        res.status(200).json({
-            message: 200,
-            message_text: "El cupon se actualizó correctamente",
-            cupone: cupone_T,
-        });
     } catch (error) {
-        res.status(500).send({
-            message: "debbug: CuponeController update - OCURRIÓ UN PROBLEMA"
-        });
         console.log(error);
+
+        return res.status(500).send({
+            message: "CuponeController update - OCURRIÓ UN PROBLEMA"
+        });
     }
 }
 

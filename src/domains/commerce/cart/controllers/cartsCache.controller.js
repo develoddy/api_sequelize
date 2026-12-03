@@ -1,3 +1,8 @@
+import {
+    loadCommercialCampaigns,
+    persistCommercialCartPricing
+} from '../services/cart-repricing.service.js';
+
 import { Op } from 'sequelize';
 import { sequelize } from '../../../../database/database.js';
 // MODELS
@@ -182,21 +187,43 @@ export const list = async (req, res) => {
             });
 
             // Mapeando los resultados y calculando type_campaign si no existe
-            let CARTS = await Promise.all(carts.map(async (cart) => {
-                let cartObj = cart.toJSON();
-                
-                // Si el carrito no tiene type_campaign, calcularlo
-                if (!cartObj.type_campaign && cartObj.code_discount) {
-                    const discount = await Discount.findByPk(cartObj.code_discount);
-                    if (discount) {
-                        cartObj.type_campaign = discount.type_campaign;
-                        // Actualizar en BD para futuras consultas
-                        await cart.update({ type_campaign: discount.type_campaign });
+            const now = Date.now();
+            const campaigns = carts.length
+                ? await loadCommercialCampaigns(now)
+                : [];
+
+            const CARTS = (await Promise.all(
+                carts.map(async (cart) => {
+                    const result = await persistCommercialCartPricing(
+                        cart,
+                        campaigns,
+                        { guest_id: req.guestId },
+                        now
+                    );
+
+                    if (
+                        result.status === 'updated' ||
+                        result.status === 'conflict'
+                    ) {
+                        const current = await cart.constructor.findOne({
+                            where: {
+                                id: cart.id,
+                                guest_id: req.guestId
+                            },
+                            include: [
+                                { model: Variedad, include: { model: File } },
+                                { model: Product, include: { model: Categorie } }
+                            ]
+                        });
+
+                        return current
+                            ? CartResource.cart_list(current.toJSON())
+                            : null;
                     }
-                }
-                
-                return CartResource.cart_list(cartObj);
-            }));
+
+                    return CartResource.cart_list(cart.toJSON());
+                })
+            )).filter(Boolean);
 
             // Enviando la respuesta.
             res.status(200).json({
