@@ -17,7 +17,7 @@ import {
 
 const router = Router();
 
-router.get("/list", list);
+router.get("/list", auth.verifyEcommerce, list);
 router.post("/register", auth.verifyEcommerce, register);
 router.put("/update", auth.verifyEcommerce, update);
 router.delete("/delete/:id", auth.verifyEcommerce, remove);
