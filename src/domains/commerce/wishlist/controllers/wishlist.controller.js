@@ -18,13 +18,34 @@ import { Sale } from '../../../../models/Sale.js';
 // RESOURCES
 import WishlistResource from "../resources/wishlist.js";
 import bcrypt from 'bcryptjs';
+import { wishlistProductScope } from '../services/wishlist-visibility.service.js';
 
+import {
+    loadCommercialCampaigns,
+    buildWishlistPricing
+} from '../services/wishlist-pricing.service.js';
+
+
+
+function getAuthenticatedUserId(req) {
+    const userId = Number(req.user?.id);
+
+    return Number.isSafeInteger(userId) && userId > 0
+        ? userId
+        : null;
+}
 
 export const list = async (req, res) => {
     try {
 
         const TIME_NOW = req.query.TIME_NOW;
-        let user_id = req.query.user_id;
+        const user_id = getAuthenticatedUserId(req);
+
+        if (user_id === null) {
+            return res.status(401).json({
+                message: "Unauthorized"
+            });
+        }
         let productIds = req.query.productIds ? req.query.productIds.split(",") : []; // Recibir los productIds desde la query string
 
         if (user_id) {
@@ -33,22 +54,23 @@ export const list = async (req, res) => {
                 where: { userId: user_id },
                 include: [
                     { model: Variedad, include: { model: File } },
-                    { model: Product, include: [ { model: Categorie }, { model: Galeria } ] }
+                    {
+                        model: Product,
+                        required: true,
+                        where: wishlistProductScope(),
+                        include: [
+                            { model: Categorie },
+                            { model: Galeria }
+                        ]
+                    }
                 ]
             });
 
-            // Obtener descuentos de campaña con sus productos y categorías
-            let CampaingDiscount = await Discount.findOne({
-                where: {
-                    type_campaign: 1,
-                    start_date_num: { [Op.lte]: TIME_NOW },
-                    end_date_num: { [Op.gte]: TIME_NOW },
-                },
-                include: [
-                    { model: DiscountProduct },
-                    { model: DiscountCategorie }
-                ]
-            });
+            const now = Date.now();
+
+            const campaigns = wishlist.length
+                ? await loadCommercialCampaigns(now)
+                : [];
 
             let wishlistWithDetails = await Promise.all(wishlist.map(async (item) => {
                 try {
@@ -61,25 +83,29 @@ export const list = async (req, res) => {
                         ? Math.ceil(reviews.reduce((sum, review) => sum + review.cantidad, 0) / count_review)
                         : 0;
 
-                    let campaingDiscount = null; // Suponiendo que necesitas una lógica para encontrar descuentos en campaña
-                    // Si tienes lógica para descuentos en campañas, añádelo aquí.
-                    // Ejemplo:
-                    if (CampaingDiscount) {
-                        if (CampaingDiscount.type_segment === 1) {
-                             let products_a = CampaingDiscount.discounts_products.map(item => item.productId);
-                             if (products_a.includes(product.id)) {
-                                 campaingDiscount = CampaingDiscount;
-                             }
-                         } else {
-                             let categories_a = CampaingDiscount.discounts_categories.map(item => item.categoryId);
-                             if (categories_a.includes(product.categoryId)) {
-                                 campaingDiscount = CampaingDiscount;
-                             }
-                         }
-                    }
+                    const pricing = buildWishlistPricing(
+                        product,
+                        campaigns,
+                        now
+                    );
 
-                    return WishlistResource.product_list(item, product, variedades, avg_review, count_review, campaingDiscount);
-                    
+                    const result = WishlistResource.product_list(
+                        item,
+                        product,
+                        variedades,
+                        avg_review,
+                        count_review,
+                        pricing.campaing_discount
+                    );
+
+                    return {
+                        ...result,
+                        product: {
+                            ...result.product,
+                            ...pricing
+                        }
+                    };
+
                 } catch (error) {
                     console.error("Error fetching details for product", item.product.id, error);
                     return null; // O maneja el error según sea necesario
@@ -142,54 +168,95 @@ export const list = async (req, res) => {
 export const register = async (req, res) => {
     try {
 
-        let data = req.body;
+        const userId = getAuthenticatedUserId(req);
 
-        // PRIMERO VAMOS A VALIDAR SI EL PRODUCTO EXISTE EN EL CARRITO DE COMPRA
-        if (data.variedad) {
-            let valid_wishlist = await Wishlist.findOne({
-                where: {
-                    userId: data.user,
-                    productId: data.product,
-                }
+        if (userId === null) {
+            return res.status(401).json({
+                message: "Unauthorized"
             });
-            if ( valid_wishlist ) {
-                res.status(200).json({
-                    message: 403,
-                    message_text: "El producto ya se encuentra en sus favoritos",
-                });
-                return;
-            }
-        } else {
-            // AQUÍ SERÍA PRODUCTO DE INVENTARIO UNITARIO
-            let valid_wishlist = await Wishlist.findOne({
-                where: {
-                    userId: data.user,
-                    productId: data.product,
-                }
-            });
-            if (valid_wishlist) {
-                res.status(200).json({
-                    message: 403,
-                    message_text: "El producto ya se encuentra en sus favoritos",
-                });
-                return;
-            }
         }
 
-        // Insertar en la tabla Wishlist
-        let newWishlist = await Wishlist.create({
-            userId: data.user,
-            productId: data.product,
-            variedadId: data.variedad,
-            type_discount: data.type_discount,
-            discount: data.discount,
-            cantidad: data.cantidad,
-            code_cupon: data.code_cupon,
-            code_discount: data.code_discount,
-            price_unitario: data.price_unitario,
-            subtotal: data.subtotal,
-            total: data.total
+        let data = req.body;
+
+        const productId = Number(data?.product);
+
+        if (
+            !Number.isSafeInteger(productId) ||
+            productId <= 0 ||
+            productId > 2147483647
+        ) {
+            return res.status(400).json({
+                message: "Invalid product ID"
+            });
+        }
+
+        const availableProduct = await Product.findOne({
+            where: {
+                ...wishlistProductScope(),
+                id: productId
+            }
         });
+
+        if (!availableProduct) {
+            return res.status(404).json({
+                message: "Product unavailable"
+            });
+        }
+
+        const result = await sequelize.transaction(async transaction => {
+            const owner = await User.findByPk(userId, {
+                attributes: ['id'],
+                transaction,
+                lock: transaction.LOCK.UPDATE
+            });
+
+            if (!owner) {
+                return { unauthorized: true };
+            }
+
+            const existing = await Wishlist.findOne({
+                where: {
+                    userId,
+                    productId
+                },
+                transaction
+            });
+
+            if (existing) {
+                return { duplicate: true };
+            }
+
+            const wishlist = await Wishlist.create({
+                userId,
+                productId,
+                variedadId: data.variedad,
+                type_discount: data.type_discount,
+                discount: data.discount,
+                cantidad: data.cantidad,
+                code_cupon: data.code_cupon,
+                code_discount: data.code_discount,
+                price_unitario: data.price_unitario,
+                subtotal: data.subtotal,
+                total: data.total
+            }, { transaction });
+
+            return { wishlist };
+        });
+
+        if (result.unauthorized) {
+            return res.status(401).json({
+                message: "Unauthorized"
+            });
+        }
+
+        if (result.duplicate) {
+            return res.status(200).json({
+                message: 403,
+                message_text: "El producto ya se encuentra en sus favoritos"
+            });
+        }
+
+        const newWishlist = result.wishlist;
 
         // Obtener los favoritos con las asociaciones
         let newWishlistWithAssociations = await Wishlist.findByPk(newWishlist.id, {
@@ -238,8 +305,28 @@ export const register = async (req, res) => {
 export const remove = async (req, res) => {
     try {
 
-        let _id = req.params.id;
-        let wishlist = await Wishlist.findOne({ where: { id: _id } });
+        const userId = getAuthenticatedUserId(req);
+
+        if (userId === null) {
+            return res.status(401).json({
+                message: "Unauthorized"
+            });
+        }
+
+        const _id = Number(req.params.id);
+
+        if (!Number.isSafeInteger(_id) || _id <= 0) {
+            return res.status(400).json({
+                message: "Invalid wishlist ID"
+            });
+        }
+
+        let wishlist = await Wishlist.findOne({
+            where: {
+                id: _id,
+                userId: userId
+            }
+        });
         if (wishlist) {
             await wishlist.destroy();
             res.status(200).json({
